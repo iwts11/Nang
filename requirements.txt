@@ -1,0 +1,5 @@
+discord.py[voice]
+edge-tts>=7.3.1
+emoji
+PyNaCl
+davey==0.1.7
