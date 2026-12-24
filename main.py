@@ -563,7 +563,7 @@ async def thuc(interaction: discord.Interaction):
 
 
 # ==================== LỆNH /rd ====================
-NICK_SECONDS = 1
+NICK_SECONDS = 5
 rd_tasks: dict[tuple[int, int], asyncio.Task] = {}  # (guild_id, user_id) -> task
 
 
@@ -586,7 +586,7 @@ async def random_nick(member: discord.Member, names: list[str], so: int):
         rd_tasks.pop((member.guild.id, member.id), None)
 
 
-@bot.tree.command(name="rd", description="Đổi biệt danh ngẫu nhiên, mỗi tên 1 giây")
+@bot.tree.command(name="rd", description="Đổi biệt danh ngẫu nhiên, mỗi tên 5 giây")
 @app_commands.describe(so="Số lần đổi tên (1-1000)", thanh_vien="Người bị đổi biệt danh")
 @app_commands.rename(so="số", thanh_vien="user")
 @app_commands.guild_only()
