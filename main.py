@@ -587,12 +587,12 @@ async def random_nick(member: discord.Member, names: list[str], so: int):
 
 
 @bot.tree.command(name="rd", description="Đổi biệt danh ngẫu nhiên, mỗi tên 5 giây")
-@app_commands.describe(so="Số lần đổi tên (1-100)", thanh_vien="Người bị đổi biệt danh")
+@app_commands.describe(so="Số lần đổi tên (1-1000)", thanh_vien="Người bị đổi biệt danh")
 @app_commands.rename(so="số", thanh_vien="user")
 @app_commands.guild_only()
 async def rd(
     interaction: discord.Interaction,
-    so: app_commands.Range[int, 1, 100],
+    so: app_commands.Range[int, 1, 1000],
     thanh_vien: discord.Member,
 ):
     guild = interaction.guild
