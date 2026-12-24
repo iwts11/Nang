@@ -54,6 +54,16 @@ def init_db():
         )
         """
     )
+    c.execute(
+        """
+        CREATE TABLE IF NOT EXISTS autoresponder (
+            guild_id INTEGER,
+            trigger TEXT,
+            response TEXT,
+            PRIMARY KEY (guild_id, trigger)
+        )
+        """
+    )
     conn.commit()
     conn.close()
 
@@ -79,6 +89,17 @@ def set_locked_channel(guild_id: int, channel_id: Optional[int]):
         )
     conn.commit()
     conn.close()
+
+
+def db_exec(sql: str, params: tuple = ()):
+    """Chạy 1 câu SQL, trả về (các dòng kết quả, số dòng bị thay đổi)."""
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        with conn:
+            cur = conn.execute(sql, params)
+            return cur.fetchall(), cur.rowcount
+    finally:
+        conn.close()
 
 
 # ==================== TTS QUEUE ====================
@@ -325,6 +346,19 @@ async def on_guild_join(guild: discord.Guild):
 async def on_message(message: discord.Message):
     if message.author.bot or not message.guild:
         return
+
+    # Autoresponder: tin nhắn trùng khớp từ khóa thì trả lời
+    rows, _ = db_exec(
+        "SELECT response FROM autoresponder WHERE guild_id = ? AND trigger = ?",
+        (message.guild.id, message.content.strip().casefold()),
+    )
+    if rows:
+        try:
+            await message.channel.send(
+                rows[0][0], allowed_mentions=discord.AllowedMentions.none()
+            )
+        except discord.HTTPException as e:
+            logger.error("Autoresponder lỗi: %s", e)
 
     content = clean_message(message.content)
     if not content:
@@ -624,6 +658,58 @@ async def rd(
         "xong sẽ trả lại tên cũ.",
         ephemeral=True,
     )
+
+
+# ==================== LỆNH /autoresponder ====================
+autoresponder = app_commands.Group(
+    name="autoresponder", description="Tự động trả lời tin nhắn", guild_only=True
+)
+
+
+@autoresponder.command(name="add", description="Thêm (hoặc sửa) một autoresponder")
+@app_commands.describe(trigger="Tin nhắn kích hoạt", response="Nội dung bot trả lời")
+async def ar_add(
+    interaction: discord.Interaction,
+    trigger: app_commands.Range[str, 1, 100],
+    response: app_commands.Range[str, 1, 2000],
+):
+    key = trigger.strip().casefold()
+    if not key:
+        await interaction.response.send_message("Từ khóa không được để trống.", ephemeral=True)
+        return
+    db_exec(
+        "INSERT OR REPLACE INTO autoresponder (guild_id, trigger, response) VALUES (?, ?, ?)",
+        (interaction.guild.id, key, response),
+    )
+    await interaction.response.send_message(f"Đã thêm autoresponder: `{key}`", ephemeral=True)
+
+
+@autoresponder.command(name="remove", description="Xóa một autoresponder")
+@app_commands.describe(trigger="Từ khóa cần xóa")
+async def ar_remove(interaction: discord.Interaction, trigger: str):
+    _, count = db_exec(
+        "DELETE FROM autoresponder WHERE guild_id = ? AND trigger = ?",
+        (interaction.guild.id, trigger.strip().casefold()),
+    )
+    msg = "Đã xóa." if count else "Không tìm thấy từ khóa đó."
+    await interaction.response.send_message(msg, ephemeral=True)
+
+
+@autoresponder.command(name="list", description="Xem các autoresponder của server")
+async def ar_list(interaction: discord.Interaction):
+    rows, _ = db_exec(
+        "SELECT trigger, response FROM autoresponder WHERE guild_id = ? ORDER BY trigger",
+        (interaction.guild.id,),
+    )
+    text = "\n".join(f"• {t} → {r[:80]}" for t, r in rows) or "Chưa có autoresponder nào."
+    if len(text) > 2000:
+        text = text[:1997] + "..."
+    await interaction.response.send_message(
+        text, ephemeral=True, allowed_mentions=discord.AllowedMentions.none()
+    )
+
+
+bot.tree.add_command(autoresponder)
 
 
 # ==================== RUN ====================
