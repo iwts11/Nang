@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import random
 import re
 import sqlite3
 import tempfile
@@ -559,6 +560,70 @@ async def thuc(interaction: discord.Interaction):
         msgs.append("Bạn không ở trong voice channel. Vào voice rồi dùng lại `/thuc` để gỡ mute.")
 
     await interaction.response.send_message("\n".join(msgs), ephemeral=True)
+
+
+# ==================== LỆNH /rd ====================
+NICK_SECONDS = 20
+rd_tasks: dict[tuple[int, int], asyncio.Task] = {}  # (guild_id, user_id) -> task
+
+
+async def random_nick(member: discord.Member, names: list[str], so: int):
+    original = member.nick  # None = không có biệt danh
+    last = None
+    try:
+        for _ in range(so):
+            # tránh lặp lại đúng tên vừa đặt
+            last = random.choice([n for n in names if n != last] or names)
+            await member.edit(nick=last, reason="/rd")
+            await asyncio.sleep(NICK_SECONDS)
+    except discord.HTTPException as e:
+        logger.error("/rd lỗi khi đổi biệt danh: %s", e)
+    finally:
+        try:
+            await member.edit(nick=original, reason="/rd: khôi phục")
+        except discord.HTTPException as e:
+            logger.error("/rd không khôi phục được biệt danh %r: %s", original, e)
+        rd_tasks.pop((member.guild.id, member.id), None)
+
+
+@bot.tree.command(name="rd", description="Đổi biệt danh ngẫu nhiên, mỗi tên 20 giây")
+@app_commands.describe(so="Số lần đổi tên (1-30)", thanh_vien="Người bị đổi biệt danh")
+@app_commands.rename(so="số", thanh_vien="user")
+@app_commands.guild_only()
+async def rd(
+    interaction: discord.Interaction,
+    so: app_commands.Range[int, 1, 30],
+    thanh_vien: discord.Member,
+):
+    guild = interaction.guild
+    key = (guild.id, thanh_vien.id)
+
+    error = None
+    if key in rd_tasks:
+        error = "Người này đang bị /rd rồi, đợi xong đã."
+    elif not guild.me.guild_permissions.manage_nicknames:
+        error = "Bot thiếu quyền Manage Nicknames."
+    elif thanh_vien.id == guild.owner_id:
+        error = "Discord không cho bot đổi biệt danh chủ server."
+    elif thanh_vien != guild.me and thanh_vien.top_role >= guild.me.top_role:
+        error = "Role của bot phải cao hơn role của người này."
+
+    names = [
+        m.display_name for m in guild.members if not m.bot and m.id != thanh_vien.id
+    ]
+    if not error and not names:
+        error = "Không có ai khác để lấy tên."
+
+    if error:
+        await interaction.response.send_message(error, ephemeral=True)
+        return
+
+    rd_tasks[key] = asyncio.create_task(random_nick(thanh_vien, names, so))
+    await interaction.response.send_message(
+        f"Đổi biệt danh {thanh_vien.mention} {so} lần, mỗi lần {NICK_SECONDS}s, "
+        "xong sẽ trả lại tên cũ.",
+        ephemeral=True,
+    )
 
 
 # ==================== RUN ====================
